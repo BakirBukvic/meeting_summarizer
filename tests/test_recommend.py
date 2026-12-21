@@ -8,8 +8,9 @@ from meeting_summarizer.recommend import Hardware, recommend
 from meeting_summarizer.setup_tools import render_config
 
 
-def hw(vram=0.0, ram=16.0, system="linux", apple=False, disk=500.0) -> Hardware:
-    return Hardware(system=system, nvidia_vram_gb=vram, gpu_name="test gpu" if vram else "", ram_gb=ram, apple_silicon=apple, free_disk_gb=disk)
+def hw(vram=0.0, ram=16.0, system="linux", apple=False, disk=500.0, macos=0) -> Hardware:
+    return Hardware(system=system, nvidia_vram_gb=vram, gpu_name="test gpu" if vram else "", ram_gb=ram, apple_silicon=apple,
+                    free_disk_gb=disk, macos_major=macos)
 
 
 def summary(rec):
@@ -65,6 +66,24 @@ class OtherMachines(unittest.TestCase):
 
     def test_apple_silicon_8gb(self):
         self.assertEqual(recommend(hw(0, ram=8, system="darwin", apple=True)).llm_model, "qwen3:4b")
+
+    def test_intel_mac_cannot_install_local(self):
+        rec = recommend(hw(0, ram=32, system="darwin", apple=False, macos=14))
+        self.assertEqual((rec.mode, rec.local_possible), ("cloud", False))
+        self.assertIn("Intel", rec.local_blocker)
+
+    def test_old_macos_cannot_install_local(self):
+        rec = recommend(hw(0, ram=16, system="darwin", apple=True, macos=13))
+        self.assertEqual((rec.mode, rec.local_possible), ("cloud", False))
+        self.assertIn("macOS 14", rec.local_blocker)
+
+    def test_macos_14_can(self):
+        rec = recommend(hw(0, ram=16, system="darwin", apple=True, macos=14))
+        self.assertEqual((rec.mode, rec.local_blocker), ("local", ""))
+
+    def test_windows_speakers_run_on_cpu(self):
+        rec = recommend(hw(12, system="win32"))
+        self.assertEqual((rec.speech_device, rec.speakers_backend, rec.speakers_device), ("cuda", "ecapa", "cpu"))
 
     def test_low_disk_goes_to_cloud_but_keeps_local_settings(self):
         rec = recommend(hw(24, disk=20))

@@ -264,6 +264,36 @@ class MixLanguageTests(unittest.TestCase):
             _detect_mixed_languages([Segment(0, 1, "Good morning everyone")], ("en", "zz"))
 
 
+class PlatformTests(unittest.TestCase):
+    def test_keyboard_led_indicator_is_linux_only(self):
+        from meeting_summarizer.daemon import indicator_channels
+        with mock.patch.object(sys, "platform", "win32"):
+            with self.assertRaisesRegex(ValueError, "Linux only"):
+                indicator_channels(_cfg(indicator_mode="led"))
+            self.assertEqual(indicator_channels(_cfg(indicator_mode="screen")), {"screen"})
+
+    def test_mac_defaults_to_cpu_speech(self):
+        from meeting_summarizer import config
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.assertEqual(config._default_speech(), ("cpu", "int8"))
+        with mock.patch.object(sys, "platform", "win32"):
+            self.assertEqual(config._default_speech(), ("cuda", "float16"))
+
+    def test_no_text_file_io_without_encoding(self):
+        import re
+        bad = []
+        for path in sorted((REPO / "meeting_summarizer").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for m in re.finditer(r"\.(read_text|write_text)\(", text):
+                depth, j = 1, m.end()
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(text[j], 0)
+                    j += 1
+                if "encoding" not in text[m.end():j]:
+                    bad.append(f"{path.name}:{text.count(chr(10), 0, m.start()) + 1}")
+        self.assertEqual(bad, [])
+
+
 class ModeTests(unittest.TestCase):
     def _run(self, toml: str, extra_env: dict | None = None) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as td:

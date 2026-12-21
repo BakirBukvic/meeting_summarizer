@@ -208,7 +208,7 @@ def concat_segments(segments: list[Path], output: Path) -> Path:
         return output
 
     list_file = output.with_suffix(output.suffix + ".concat.txt")
-    list_file.write_text("".join(f"file '{p.as_posix()}'\n" for p in segments))
+    list_file.write_text("".join(f"file '{p.as_posix()}'\n" for p in segments), encoding="utf-8")
     try:
         try:
             subprocess.run(

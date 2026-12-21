@@ -275,6 +275,12 @@ def _default_diarize_backend() -> str:
     return "nemotron" if sys.platform.startswith("linux") else "ecapa"
 
 
+def _default_speech() -> tuple[str, str]:
+    import sys
+
+    return ("cpu", "int8") if sys.platform == "darwin" else ("cuda", "float16")
+
+
 def _default_audio_backend() -> str:
     import sys
 
@@ -293,6 +299,7 @@ def _screenshot_dirs() -> tuple[Path, ...]:
         d
         for d in (
             HOME / "Pictures/Screenshots",
+            HOME / "OneDrive/Pictures/Screenshots",  # Windows with OneDrive backup on
             HOME / "Pictures",
             HOME / "Desktop",
             Path(os.environ.get("XDG_PICTURES_DIR", str(HOME / "Pictures"))),
@@ -338,8 +345,9 @@ class Config:
     whisper_model: str = field(default_factory=lambda: os.environ.get("MS_WHISPER_MODEL", "large-v3"))
     glossary_path: Path = field(default_factory=lambda: _env_path("MS_GLOSSARY", Path(_dirs().user_data_dir) / "glossary.json"))
     extra_prompt: str = field(default_factory=lambda: os.environ.get("MS_PROMPT", ""))
-    whisper_device: str = field(default_factory=lambda: os.environ.get("MS_WHISPER_DEVICE", "cuda"))
-    whisper_compute: str = field(default_factory=lambda: os.environ.get("MS_WHISPER_COMPUTE", "float16"))
+    # macOS has no CUDA, so the defaults there are the CPU ones.
+    whisper_device: str = field(default_factory=lambda: os.environ.get("MS_WHISPER_DEVICE", "") or _default_speech()[0])
+    whisper_compute: str = field(default_factory=lambda: os.environ.get("MS_WHISPER_COMPUTE", "") or _default_speech()[1])
     # Whisper VAD (silero) drops audio it scores as non-speech before decoding. On noisy
     # mic mixes it can drop real speech (2026-09-15 meeting: 15:10 of 16:52 removed).
     # Threshold = silero speech probability (faster-whisper default 0.5); lower keeps more.

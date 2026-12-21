@@ -96,14 +96,25 @@ into your settings.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Status | used daily | written from documentation, **not yet run on a Mac** | written from documentation, **not yet run on Windows** |
+| Status | used daily | written and dependency-checked, **not yet run on a Mac** | written and dependency-checked, **not yet run on Windows** |
+| Cloud mode | yes | yes, Apple Silicon and Intel | yes |
+| Local mode | yes | Apple Silicon with macOS 14 or newer; **not on Intel Macs** | yes |
+| Local speech-to-text on GPU | NVIDIA | no (CPU) | NVIDIA |
+| Local speaker models | GPU | CPU | CPU |
+| Local LLM (Ollama) | GPU | GPU | GPU |
 | Microphone + computer sound | found automatically (PulseAudio / PipeWire, needs `pactl`) | name both in `[audio]`; computer sound needs a loopback audio device | name both in `[audio]`; computer sound needs "Stereo Mix" or a virtual audio cable |
-| Find device names | `meeting-summarizer devices` | same | same |
+| Extra system packages | `ffmpeg`, `pactl`, a C compiler (one dependency is compiled) | `ffmpeg` | `ffmpeg` |
 | Start at login | systemd user service | launchd agent | Startup folder |
-| Local speaker recognition default | `nemotron` (NVIDIA GPU) | `ecapa` | `ecapa` |
 
-Without a device for the computer's sound, recording refuses to start and says
-what to set. `system = "none"` records the microphone only, on purpose.
+The dependency check behind this table: every package in the lock file was
+checked for a ready-made build per system. The base install (cloud mode) has
+one for all 24 packages on macOS and all 19 on Windows. The local install
+resolves on Windows and on Apple Silicon with macOS 14; on Intel Macs `torch`
+has no build, so the setup offers cloud mode only there.
+
+`meeting-summarizer devices` lists audio device names. Without a device for the
+computer's sound, recording refuses to start and says what to set.
+`system = "none"` records the microphone only, on purpose.
 
 macOS asks for Microphone and Input Monitoring permission for whatever runs the
 daemon. On Linux with Wayland, bind `meeting-summarizer toggle` to a system

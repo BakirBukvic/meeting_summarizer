@@ -25,7 +25,7 @@ log = logging.getLogger("meeting_summarizer")
 
 def _setup_logging(cfg: Config) -> None:
     cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(cfg.log_file, maxBytes=1_000_000, backupCount=3)
+    handler = RotatingFileHandler(cfg.log_file, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.setLevel(logging.INFO)
@@ -34,12 +34,12 @@ def _setup_logging(cfg: Config) -> None:
 
 def _write_pid(pid_file: Path) -> None:
     pid_file.parent.mkdir(parents=True, exist_ok=True)
-    pid_file.write_text(str(os.getpid()))
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
 
 
 def _read_pid(pid_file: Path) -> int | None:
     try:
-        return int(pid_file.read_text().strip())
+        return int(pid_file.read_text(encoding="utf-8").strip())
     except (FileNotFoundError, ValueError):
         return None
 
@@ -131,7 +131,7 @@ def _find_keyboard_event_nodes() -> list[str]:
     """
     nodes: list[str] = []
     try:
-        text = Path("/proc/bus/input/devices").read_text()
+        text = Path("/proc/bus/input/devices").read_text(encoding="utf-8")
     except OSError:
         return nodes
     block: list[str] = []
@@ -237,6 +237,8 @@ def indicator_channels(cfg: Config) -> set[str]:
         raise ValueError(
             f"unknown recording indicator {', '.join(sorted(unknown))!r}; choose from {', '.join(INDICATOR_MODES)}"
         )
+    if "led" in channels and not sys.platform.startswith("linux"):
+        raise ValueError("recording indicator 'led' (keyboard LED) works on Linux only; use screen, openrgb, command or none")
     if "command" in channels and not cfg.indicator_command.strip():
         raise ValueError("recording indicator 'command' needs MS_INDICATOR_COMMAND ([indicator] command)")
     channels.discard("none")
@@ -357,7 +359,7 @@ class _Session:
                 work_dir=str(self.cfg.work_dir),
             )
             self.cfg.session_file.parent.mkdir(parents=True, exist_ok=True)
-            self.cfg.session_file.write_text(state.to_json())
+            self.cfg.session_file.write_text(state.to_json(), encoding="utf-8")
             log.info("recording started: %s (segment 0 → %s)", self.final_path, seg)
 
     def toggle_pause(self) -> str | None:
@@ -538,7 +540,11 @@ class _Session:
                 cmd,
                 capture_output=True,
                 text=True,
-                env={**os.environ},
+                # UTF-8 both ways: transcripts and names are not ASCII, and Windows
+                # would otherwise use its legacy code page for the pipe.
+                encoding="utf-8",
+                errors="replace",
+                env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
                 timeout=3600,  # 1h per meeting; long enough for ~2h audio on slow GPU
             )
         except subprocess.TimeoutExpired:
@@ -580,7 +586,7 @@ def _recover_orphans(cfg: Config) -> None:
     work_dir.mkdir(parents=True, exist_ok=True)
     if cfg.session_file.exists():
         try:
-            state = json.loads(cfg.session_file.read_text())
+            state = json.loads(cfg.session_file.read_text(encoding="utf-8"))
             audio_path = Path(state.get("audio_path", ""))
             ts_iso = state.get("started_at", "")
             log.warning("orphan session detected: %s (started %s) — will queue finalize",

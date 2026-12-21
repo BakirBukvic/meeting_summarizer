@@ -140,7 +140,7 @@ class VoiceLibrary:
         if not self.path.exists():
             return
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             # Don't silently empty — the next save() would wipe the on-disk
             # library forever. Quarantine the corrupt file with a timestamped
@@ -400,7 +400,7 @@ class VoiceLibrary:
         if not self.pending_path.exists():
             return
         try:
-            data = json.loads(self.pending_path.read_text())
+            data = json.loads(self.pending_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             ts = time.strftime("%Y%m%d-%H%M%S")
             quarantine = self.pending_path.with_suffix(f".corrupt-{ts}.json")
@@ -603,7 +603,7 @@ class VoiceLibrary:
                     touched += 1
             if meta.exists():
                 try:
-                    md = json.loads(meta.read_text())
+                    md = json.loads(meta.read_text(encoding="utf-8"))
                     for entry in md.get("speakers", []):
                         if entry.get("label") in (voice_id, m.get("label")):
                             entry["label"] = new_label

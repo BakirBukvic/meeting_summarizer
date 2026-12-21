@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +61,24 @@ def _format_ts(seconds: float) -> str:
     h, rem = divmod(s, 3600)
     m, sec = divmod(rem, 60)
     return f"{h:02d}:{m:02d}:{sec:02d}"
+
+
+def _register_windows_cuda_dlls() -> None:
+    """Windows only: make the cuBLAS and cuDNN DLLs from the `nvidia-*` wheels
+    findable. Linux finds its copies without help; macOS has no CUDA."""
+    if sys.platform != "win32":
+        return
+    import importlib.util
+
+    spec = importlib.util.find_spec("nvidia")
+    roots = list(spec.submodule_search_locations) if spec and spec.submodule_search_locations else []
+    found = sorted({dll.parent for root in roots for dll in Path(root).rglob("*.dll")})
+    if not found:
+        log.warning("no NVIDIA DLL folders found in the environment; GPU speech-to-text needs the `local` extra")
+        return
+    for d in found:
+        os.add_dll_directory(str(d))
+    os.environ["PATH"] = os.pathsep.join([*(str(d) for d in found), os.environ.get("PATH", "")])
 
 
 def _detect_mixed_languages(segments: Iterable[Segment], candidates: tuple[str, ...] = ()) -> tuple[list[str], bool]:
@@ -187,6 +207,8 @@ def _transcribe_whisper(audio_path: Path, cfg: Config) -> TranscriptResult:
         extra=" ".join(b for b in extra_bits if b),
     )
 
+    if cfg.whisper_device.startswith("cuda"):
+        _register_windows_cuda_dlls()
     log.info("loading whisper model=%s device=%s compute=%s", cfg.whisper_model, cfg.whisper_device, cfg.whisper_compute)
     model = WhisperModel(cfg.whisper_model, device=cfg.whisper_device, compute_type=cfg.whisper_compute)
     if initial_prompt:

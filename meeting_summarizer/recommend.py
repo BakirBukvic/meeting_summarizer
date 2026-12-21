@@ -62,6 +62,7 @@ class Hardware:
     ram_gb: float               # 0.0 when it could not be read
     apple_silicon: bool
     free_disk_gb: float
+    macos_major: int = 0        # 0 when not macOS or unknown
 
     @property
     def llm_memory_gb(self) -> float:
@@ -79,6 +80,8 @@ class Recommendation:
     reasons: tuple[str, ...]
     # Local settings; filled in even when mode is "cloud" if local could run at all.
     local_possible: bool = False
+    # Why the local packages cannot be installed here at all; "" when they can.
+    local_blocker: str = ""
     speech_model: str = ""
     speech_device: str = ""
     speech_compute: str = ""
@@ -115,7 +118,7 @@ def _nvidia() -> tuple[float, str]:
 def _ram_gb() -> float:
     try:
         if sys.platform.startswith("linux"):
-            for line in Path("/proc/meminfo").read_text().splitlines():
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
                 if line.startswith("MemTotal:"):
                     return int(line.split()[1]) / 1024.0 / 1024.0
         elif sys.platform == "darwin":
@@ -151,7 +154,30 @@ def detect(install_dir: Path | None = None) -> Hardware:
         ram_gb=_ram_gb(),
         apple_silicon=system == "darwin" and platform.machine() == "arm64",
         free_disk_gb=free,
+        macos_major=_macos_major() if system == "darwin" else 0,
     )
+
+
+def _macos_major() -> int:
+    try:
+        return int(platform.mac_ver()[0].split(".")[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+# The local packages have no builds for these machines (checked against the
+# locked versions: torch 2.8 has no Intel Mac wheel, onnxruntime 1.25 needs macOS 14).
+MIN_MACOS_FOR_LOCAL = 14
+
+
+def local_blocker(hw: Hardware) -> str:
+    if hw.system != "darwin":
+        return ""
+    if not hw.apple_silicon:
+        return "the local model packages are not built for Intel Macs"
+    if 0 < hw.macos_major < MIN_MACOS_FOR_LOCAL:
+        return f"the local model packages need macOS {MIN_MACOS_FOR_LOCAL} or newer (this is macOS {hw.macos_major})"
+    return ""
 
 
 def _largest_llm(memory_gb: float, cap: str | None = None) -> str:
@@ -186,10 +212,12 @@ def recommend(hw: Hardware) -> Recommendation:
         )
 
     # --- speakers
+    # Speaker models run on torch. Only the Linux torch build from PyPI has CUDA;
+    # on Windows and macOS they run on the CPU, which is fast enough for ECAPA.
     if hw.system == "linux" and hw.nvidia_vram_gb >= 8.0:
         speakers = ("nemotron", "cuda", NEMOTRON_GB)
     else:
-        speakers = ("ecapa", "cuda" if hw.nvidia_vram_gb >= 4.0 else "cpu", 0.1)
+        speakers = ("ecapa", "cuda" if hw.system == "linux" and hw.nvidia_vram_gb >= 4.0 else "cpu", 0.1)
 
     # --- LLM
     memory = hw.llm_memory_gb
@@ -198,7 +226,8 @@ def recommend(hw: Hardware) -> Recommendation:
     if summary == general:
         summary = ""
 
-    local_possible = bool(general)
+    blocker = local_blocker(hw)
+    local_possible = bool(general) and not blocker
     download = LOCAL_PACKAGES_GB + speech[3] + speakers[2] + _size(general) + _size(summary)
 
     if hw.nvidia_vram_gb:
@@ -208,7 +237,10 @@ def recommend(hw: Hardware) -> Recommendation:
     else:
         reasons.append("no NVIDIA GPU and not Apple Silicon")
 
-    if not local_possible:
+    if blocker:
+        reasons.append(blocker)
+        mode = "cloud"
+    elif not local_possible:
         reasons.append("not enough GPU memory for a local LLM (the smallest needs about 3.4 GB)")
         mode = "cloud"
     elif hw.free_disk_gb and hw.free_disk_gb < download + 5.0:
@@ -221,6 +253,7 @@ def recommend(hw: Hardware) -> Recommendation:
         mode=mode,
         reasons=tuple(reasons),
         local_possible=local_possible,
+        local_blocker=blocker,
         speech_model=speech[0], speech_device=speech[1], speech_compute=speech[2],
         speakers_backend=speakers[0], speakers_device=speakers[1],
         llm_model=general, summary_model=summary,

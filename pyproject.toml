@@ -31,6 +31,9 @@ local = [
     # Nemotron speaker diarization: Linux with an NVIDIA GPU.
     "nemo-toolkit[asr]; sys_platform == 'linux'",
     "onnxruntime-gpu>=1.20; sys_platform == 'linux'",
+    # Windows: the CUDA libraries GPU speech-to-text loads (Linux gets them through torch).
+    "nvidia-cublas-cu12==12.8.4.1; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12==9.10.2.21; sys_platform == 'win32'",
 ]
 
 [project.scripts]

@@ -464,7 +464,7 @@ def _retroactive_relabel(meetings: list[dict], vid: str, new_name: str) -> int:
         meta = mpath / "meta.json"
         if meta.exists():
             try:
-                md = json.loads(meta.read_text())
+                md = json.loads(meta.read_text(encoding="utf-8"))
                 changed = False
                 for entry in md.get("speakers", []) + md.get("voice_clips", []):
                     if entry.get("label") in (vid, m.get("label")):
@@ -504,7 +504,7 @@ def _retroactive_relabel_name(cfg: Config, old_name: str, new_name: str) -> int:
         meta = mdir / "meta.json"
         if meta.exists():
             try:
-                md = json.loads(meta.read_text())
+                md = json.loads(meta.read_text(encoding="utf-8"))
                 changed = False
                 for key in ("speakers", "voice_clips"):
                     for entry in md.get(key, []):
@@ -526,7 +526,7 @@ def _discard_pending(cfg: Config, vid: str) -> None:
     pf = cfg.voices_dir / "pending.json"
     if not pf.exists():
         return
-    db = json.loads(pf.read_text())
+    db = json.loads(pf.read_text(encoding="utf-8"))
     kept = []
     for entry in db.get("voices", []):
         if entry.get("id") == vid:
@@ -539,7 +539,7 @@ def _discard_pending(cfg: Config, vid: str) -> None:
         else:
             kept.append(entry)
     db["voices"] = kept
-    pf.write_text(json.dumps(db, indent=2))
+    pf.write_text(json.dumps(db, indent=2), encoding="utf-8")
 
 
 def run(cfg: Config = CONFIG, port: int = 8765, open_browser: bool = True) -> int:

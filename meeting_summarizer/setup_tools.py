@@ -118,6 +118,9 @@ def run_init(args: argparse.Namespace) -> int:
             print("cloud mode needs an LLM model name: pass --llm-model NAME", file=sys.stderr)
             return 1
     else:
+        if rec.local_blocker:
+            print(f"Local mode cannot be installed on this machine: {rec.local_blocker}.\nUse --mode cloud.", file=sys.stderr)
+            return 1
         if not rec.local_possible and not args.llm_model:
             print(
                 "No local LLM fits this machine's GPU memory, so local mode would be very slow.\n"
@@ -234,7 +237,7 @@ def run_doctor(cfg: Config) -> int:
     try:
         cfg.storage_root.mkdir(parents=True, exist_ok=True)
         probe = cfg.storage_root / ".write-test"
-        probe.write_text("x")
+        probe.write_text("x", encoding="utf-8")
         probe.unlink()
         r.ok("meetings folder", str(cfg.storage_root))
     except OSError as exc:

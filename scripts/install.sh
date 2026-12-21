@@ -39,6 +39,10 @@ if [ "$(uname -s)" = "Linux" ] && ! command -v pactl >/dev/null 2>&1; then
   echo "pactl is not installed (needed to find your microphone and speakers). Install it with: sudo apt install pulseaudio-utils" >&2
   missing=1
 fi
+if [ "$(uname -s)" = "Linux" ] && ! command -v cc >/dev/null 2>&1; then
+  echo "No C compiler found (one dependency, evdev, is compiled during install). Install it with: sudo apt install build-essential" >&2
+  missing=1
+fi
 [ "$missing" = 0 ] || exit 1
 
 ms() { uv run --no-sync meeting-summarizer "$@"; }

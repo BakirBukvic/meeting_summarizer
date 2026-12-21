@@ -30,7 +30,7 @@ def _cmd_status(_args: argparse.Namespace) -> int:
         print(f"daemon running pid={pid}")
         if CONFIG.session_file.exists():
             print(f"session active: {CONFIG.session_file}")
-            print(CONFIG.session_file.read_text())
+            print(CONFIG.session_file.read_text(encoding="utf-8"))
         else:
             print("idle")
         return 0
@@ -86,7 +86,7 @@ def _cmd_devices(_args: argparse.Namespace) -> int:
         return 1
     print(f"audio backend: {CONFIG.audio_backend}   ({' '.join(cmd)})")
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     except FileNotFoundError:
         print(f"{cmd[0]} not found on PATH", file=sys.stderr)
         return 1
@@ -224,7 +224,7 @@ def _cmd_voices_name(args: argparse.Namespace) -> int:
                     touched += 1
             if meta.exists():
                 try:
-                    md = json.loads(meta.read_text())
+                    md = json.loads(meta.read_text(encoding="utf-8"))
                     for entry in md.get("speakers", []) + md.get("voice_clips", []):
                         if entry.get("label") in (args.id, m.get("label")):
                             entry["label"] = args.name
@@ -282,7 +282,7 @@ def _cmd_voices_review(_args: argparse.Namespace) -> int:
                     touched += 1
             if meta.exists():
                 try:
-                    md = json.loads(meta.read_text())
+                    md = json.loads(meta.read_text(encoding="utf-8"))
                     for entry in md.get("speakers", []) + md.get("voice_clips", []):
                         if entry.get("label") in (pv.id, m.get("label")):
                             entry["label"] = ans
