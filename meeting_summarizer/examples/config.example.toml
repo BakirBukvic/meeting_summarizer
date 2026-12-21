@@ -1,0 +1,105 @@
+# meeting-summarizer settings. Copy to the path printed by `meeting-summarizer config`
+# and remove what you do not need: every key is optional.
+# An environment variable of the same setting, or a line in the repo .env, wins over this file.
+
+# "local": speech-to-text, speaker recognition and the LLM run on this machine.
+# "cloud": they run at a hosted service; no model is loaded here. Cloud sets
+#          [transcription] backend = "openai", [speakers] backend = "channel" and
+#          [llm] provider = "openai" unless you set those yourself.
+mode = "local"
+
+[storage]
+root = "~/Meetings"                 # where finished meetings are filed
+
+[audio]
+# Linux finds the default microphone and the default output by itself.
+# macOS and Windows: name both devices, as listed by `meeting-summarizer devices`.
+# "system" is a device that carries the computer's own sound (a loopback device
+# on macOS, "Stereo Mix" or a virtual cable on Windows). system = "none" records
+# the microphone only.
+# mic = "MacBook Pro Microphone"
+# system = "BlackHole 2ch"
+
+[hotkeys]
+toggle = "<ctrl>+<alt>+r"           # start / stop recording
+pause = "<ctrl>+<alt>+p"
+
+[indicator]
+# How you see that a recording is running. Any combination of:
+#   "screen"  red dot in a screen corner
+#   "led"     keyboard LED (Linux)
+#   "openrgb" motherboard / case lighting through OpenRGB
+#   "command" your own command, see below
+#   "none"
+modes = ["screen"]
+# command = "my-light --state {state}"   # {state} becomes recording / paused / off
+
+[transcription]
+backend = "whisper"                 # "whisper" (this machine), "openai" or "elevenlabs" (hosted)
+# Hosted services read their key from OPENAI_API_KEY / ELEVENLABS_API_KEY.
+# service_model = "whisper-1"       # default for "openai" (OpenAI retires it on 2027-02-26); "scribe_v2" for "elevenlabs"
+# service_url = "https://api.groq.com/openai/v1"   # any server with OpenAI's /audio/transcriptions
+# service_key_env = "GROQ_API_KEY"
+model = "large-v3"                  # faster-whisper model name; "medium" or "small" on weaker hardware
+device = "cuda"                     # "cpu" without an NVIDIA GPU
+compute = "float16"                 # "int8" on cpu
+language = "auto"                   # or a code such as "en", "de", "bs"
+output_language = "en"              # "en" = always write an English transcript; "auto" = keep the spoken language
+hint = ""                           # a sentence with names and jargon the recognizer should expect
+# mix_languages = ["en", "de"]      # languages your meetings switch between; mixed ones get tagged _de-en_
+
+[speakers]
+enabled = true
+backend = "nemotron"                # "nemotron" (Linux + NVIDIA GPU), "ecapa" (any local install), or
+                                    # "channel": microphone = "You", computer sound = "Others", no model
+device = "cuda"
+
+# --- Which LLM does the text work -------------------------------------------
+[llm]
+provider = "ollama"                 # "ollama", "openai", "openrouter", or a name from [llm.providers.*]
+model = "qwen3:8b"                  # default model for every task
+
+[models]                            # optional per-task models on the default provider
+# translate = "eurollm:9b-instruct"
+# summary = "qwen3:30b-a3b-instruct-2507-q4_K_M"
+# ocr = "qwen2.5vl:7b"              # vision model for screenshots; unset = tesseract
+
+# A provider is anything that speaks the Ollama API or the OpenAI chat API.
+# "ollama", "openai" and "openrouter" are built in; keys are read from the named
+# environment variable so they never sit in this file.
+# [llm.providers.openrouter]
+# type = "openai"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+#
+# [llm.providers.lmstudio]
+# type = "openai"
+# base_url = "http://127.0.0.1:1234/v1"
+
+# Send single tasks elsewhere. Tasks: naming, clients, ocr, translate, correct,
+# redact, sweep, review, summary, enrich, conclusions.
+# [llm.tasks.summary]
+# provider = "openrouter"
+# model = "<model id at that provider>"
+
+[features]
+translate = true                    # LLM translation of non-English meetings
+correct = true                      # LLM fix-up of recognition errors
+redact = true                       # strip small talk into transcript.redacted.md
+notes = true                        # summary, tasks, topics
+enrich = false
+conclusions = false
+
+[notes]
+owner = "You"                       # whose tasks are listed first in meeting_tasks.md; use the name your voice is registered under
+
+[clients]
+# file = "~/.config/meeting_summarizer/clients.md"   # see `meeting-summarizer clients init`
+learn = false                       # let the LLM suggest new client clues for your approval
+
+# [screenshots]
+# dirs = ["~/Pictures/Screenshots", "~/Desktop"]
+
+# Any advanced MS_* setting from the README table:
+# [env]
+# MS_WHISPER_BEAM = 8

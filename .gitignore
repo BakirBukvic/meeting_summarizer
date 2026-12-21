@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.eggs/
+dist/
+build/
+.uv-cache/
+.venv/
+venv/
+env/
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Recordings & meeting outputs (these live in ~/Meetings/, but guard anyway)
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.ogg
+*.opus
+
+# Model / cache artefacts
+*.pt
+*.onnx
+*.bin
+*.safetensors
+hf_cache/
+.cache/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
