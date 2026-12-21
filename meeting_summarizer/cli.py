@@ -102,6 +102,12 @@ def _cmd_init(args: argparse.Namespace) -> int:
     return run_init(args)
 
 
+def _cmd_recommend(_args: argparse.Namespace) -> int:
+    from .setup_tools import run_recommend
+
+    return run_recommend()
+
+
 def _cmd_doctor(_args: argparse.Namespace) -> int:
     from .setup_tools import run_doctor
 
@@ -756,6 +762,7 @@ def main(argv: list[str] | None = None) -> int:
     ini.add_argument("--speech", choices=("openai", "elevenlabs"), help="cloud mode: speech-to-text service")
     ini.add_argument("--force", action="store_true", help="replace an existing config.toml (the old one is kept as config.toml.bak)")
     ini.set_defaults(func=_cmd_init)
+    sub.add_parser("recommend", help="show which models fit this machine's GPU memory, RAM and disk").set_defaults(func=_cmd_recommend)
     sub.add_parser("doctor", help="check that everything this setup needs is installed and reachable").set_defaults(func=_cmd_doctor)
     sub.add_parser("devices", help="list audio devices to use in [audio] mic / system").set_defaults(func=_cmd_devices)
     au = sub.add_parser("autostart", help="start the daemon at login (systemd on Linux, launchd on macOS, Startup folder on Windows)")

@@ -33,7 +33,9 @@ def _toml_str(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def render_config(mode: str, meetings: str, llm_model: str, speech: str, audio_backend: str) -> str:
+def render_config(mode: str, meetings: str, llm_model: str, speech: str, audio_backend: str, rec=None) -> str:
+    """config.toml text. `rec` (a recommend.Recommendation) fills in the local
+    models that fit this machine; without it the built-in defaults apply."""
     lines = [
         "# meeting-summarizer settings. Every key is optional; see config.example.toml",
         "# (printed by `meeting-summarizer config`) for everything that can be set.",
@@ -63,18 +65,37 @@ def render_config(mode: str, meetings: str, llm_model: str, speech: str, audio_b
             f"model = {_toml_str(llm_model)}",
             "",
         ]
-    else:
+        return "\n".join(lines)
+    if rec is not None and rec.local_possible:
         lines += [
-            "[llm]",
-            'provider = "ollama"',
-            f"model = {_toml_str(llm_model)}",
+            "# Models chosen for this machine by `meeting-summarizer recommend`.",
+            "[transcription]",
+            f"model = {_toml_str(rec.speech_model)}",
+            f"device = {_toml_str(rec.speech_device)}",
+            f"compute = {_toml_str(rec.speech_compute)}",
+            "",
+            "[speakers]",
+            f"backend = {_toml_str(rec.speakers_backend)}",
+            f"device = {_toml_str(rec.speakers_device)}",
+            "",
+        ]
+    lines += [
+        "[llm]",
+        'provider = "ollama"',
+        f"model = {_toml_str(llm_model)}",
+        "",
+    ]
+    if rec is not None and rec.summary_model and llm_model == rec.llm_model:
+        lines += [
+            "[models]",
+            f"summary = {_toml_str(rec.summary_model)}       # larger model for the meeting summary",
             "",
         ]
     return "\n".join(lines)
 
 
 def run_init(args: argparse.Namespace) -> int:
-    from . import clients
+    from . import clients, recommend
     from .config import _default_audio_backend, config_dir
 
     path = config_file()
@@ -82,7 +103,12 @@ def run_init(args: argparse.Namespace) -> int:
         print(f"{path} already exists. Edit it, or run again with --force to replace it.", file=sys.stderr)
         return 1
 
-    mode = args.mode or _ask("Run models on this computer (local) or at a hosted service (cloud)", "local", ("local", "cloud"))
+    hw = recommend.detect()
+    rec = recommend.recommend(hw)
+    print(recommend.describe(hw, rec))
+    print()
+
+    mode = args.mode or _ask("Run models on this computer (local) or at a hosted service (cloud)", rec.mode, ("local", "cloud"))
     meetings = args.meetings or _ask("Folder for finished meetings", str(Path.home() / "Meetings"))
     speech = "openai"
     if mode == "cloud":
@@ -92,7 +118,14 @@ def run_init(args: argparse.Namespace) -> int:
             print("cloud mode needs an LLM model name: pass --llm-model NAME", file=sys.stderr)
             return 1
     else:
-        llm_model = args.llm_model or _ask("Ollama model for titles, translation and notes", "qwen3:8b")
+        if not rec.local_possible and not args.llm_model:
+            print(
+                "No local LLM fits this machine's GPU memory, so local mode would be very slow.\n"
+                "Use --mode cloud, or pass --llm-model NAME to choose an Ollama model yourself.",
+                file=sys.stderr,
+            )
+            return 1
+        llm_model = args.llm_model or _ask("Ollama model for titles, translation and notes", rec.llm_model)
 
     audio_backend = _default_audio_backend()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,7 +133,7 @@ def run_init(args: argparse.Namespace) -> int:
         backup = path.with_suffix(".toml.bak")
         shutil.copy2(path, backup)
         print(f"kept the previous settings as {backup}")
-    path.write_text(render_config(mode, str(Path(meetings).expanduser()), llm_model, speech, audio_backend), encoding="utf-8")
+    path.write_text(render_config(mode, str(Path(meetings).expanduser()), llm_model, speech, audio_backend, rec), encoding="utf-8")
     print(f"wrote {path}")
 
     rules = config_dir() / "clients.md"
@@ -111,14 +144,25 @@ def run_init(args: argparse.Namespace) -> int:
         print(f"wrote {rules} - describe your clients there so meetings are filed per client")
 
     print("\nNext:")
+    step = 1
     if mode == "cloud":
         keys = ["OPENAI_API_KEY"] + (["ELEVENLABS_API_KEY"] if speech == "elevenlabs" else [])
-        print(f"  1. set the environment variable{'s' if len(keys) > 1 else ''} {' and '.join(keys)}")
+        print(f"  {step}. set the environment variable{'s' if len(keys) > 1 else ''} {' and '.join(keys)}")
     else:
-        print("  1. install Ollama and pull the model:  ollama pull " + llm_model)
+        pulls = [llm_model] + ([rec.summary_model] if rec.summary_model and llm_model == rec.llm_model else [])
+        print(f"  {step}. install Ollama (https://ollama.com), then: " + "  &&  ".join(f"ollama pull {m}" for m in pulls))
+    step += 1
     if audio_backend != "pulse":
-        print("  2. run `meeting-summarizer devices` and fill in [audio] mic / system")
+        print(f"  {step}. run `meeting-summarizer devices` and fill in [audio] mic / system")
     print("  then `meeting-summarizer doctor`, and `meeting-summarizer daemon` to start.")
+    return 0
+
+
+def run_recommend() -> int:
+    from . import recommend
+
+    hw = recommend.detect()
+    print(recommend.describe(hw, recommend.recommend(hw)))
     return 0
 
 

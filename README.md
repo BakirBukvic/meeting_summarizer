@@ -40,24 +40,57 @@ Needs Python 3.12, [uv](https://docs.astral.sh/uv/) and `ffmpeg`. Reading text
 from screenshots also needs `tesseract`.
 
 ```bash
-./scripts/install.sh            # local mode
-./scripts/install.sh cloud      # cloud mode
+git clone <this repository> && cd meeting_summarizer
+./scripts/install.sh            # Linux, macOS
+.\scripts\install.ps1           # Windows (PowerShell)
 ```
 
-or by hand: `uv sync --extra local` (local) / `uv sync` (cloud).
+The script looks at your GPU memory, RAM and free disk, recommends local or
+cloud with models that fit, writes your settings file and runs a self-check.
+It installs only into this folder's `.venv` and your user config folder. It
+never uses `sudo` or installs system packages, asks before the large local
+download, and stops if less than 15 GB of disk is free.
 
-Then:
+By hand it is the same steps:
 
 ```bash
-uv run meeting-summarizer init        # asks local/cloud and where meetings go; writes config.toml
+uv sync                               # base (cloud mode); add --extra local for local mode
+uv run meeting-summarizer init        # recommends, asks, writes config.toml
 uv run meeting-summarizer doctor      # checks everything this setup needs
 uv run meeting-summarizer daemon      # start (foreground)
 uv run meeting-summarizer autostart install   # or: start at every login
 ```
 
-Local mode also needs [Ollama](https://ollama.com) with the model you chose
-pulled. Cloud mode needs `OPENAI_API_KEY` (and `ELEVENLABS_API_KEY` if you chose
-ElevenLabs) in the environment.
+Local mode also needs [Ollama](https://ollama.com) with the recommended models
+pulled; `init` prints the exact `ollama pull` commands. Cloud mode needs
+`OPENAI_API_KEY` (and `ELEVENLABS_API_KEY` if you chose ElevenLabs) in the
+environment.
+
+### Which models fit your machine
+
+`meeting-summarizer recommend` prints this for your hardware; `init` writes it
+into your settings.
+
+| NVIDIA GPU memory | Speech-to-text | Speakers | LLM | LLM for summaries |
+|---|---|---|---|---|
+| 22 GB or more | `large-v3`, float16 | nemotron (Linux) | `qwen3:8b` | `qwen3:30b` |
+| 12 to 21 GB | `large-v3`, float16 | nemotron (Linux) | `qwen3:8b` | `qwen3:14b` |
+| 8 to 11 GB | `large-v3`, float16 | nemotron (Linux) | `qwen3:8b` | same |
+| 6 to 7 GB | `large-v3`, float16 | ecapa | `qwen3:4b` | same |
+| 4 to 5 GB | `large-v3`, int8 | ecapa | `qwen3:1.7b` | same |
+| under 4 GB, or no GPU | cloud mode | | | |
+
+- Speech: `large-v3` peaks at 4.3 GB of GPU memory in float16 and 2.5 GB in
+  int8 (measured on an RTX 3090, beam 8).
+- LLM: a model counts as fitting when its download size plus 2 GB is within the
+  GPU memory. Sizes: `qwen3:1.7b` 1.4 GB, `qwen3:4b` 2.5 GB, `qwen3:8b` 5.2 GB,
+  `qwen3:14b` 9.3 GB, `qwen3:30b` 19 GB.
+- The two never load together: the LLM is unloaded before speech-to-text
+  starts, so the larger of the two decides.
+- Apple Silicon: the LLM runs on the GPU through Ollama, sized to about 60 % of
+  the machine's memory. Speech-to-text has no Apple GPU support and runs on the
+  CPU with the `small` model; a hosted speech service gives better transcripts.
+- Any model name can be set by hand in `config.toml`; the table is a starting point.
 
 ### Per operating system
 
@@ -86,6 +119,7 @@ shortcut if the built-in hotkey does not fire.
 
 ```
 meeting-summarizer init         # first-time setup
+meeting-summarizer recommend    # which models fit this machine
 meeting-summarizer doctor       # check requirements for the current settings
 meeting-summarizer devices      # list audio devices
 meeting-summarizer autostart install|remove|show
