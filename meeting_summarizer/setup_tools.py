@@ -33,9 +33,23 @@ def _toml_str(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def render_config(mode: str, meetings: str, llm_model: str, speech: str, audio_backend: str, rec=None) -> str:
+def render_config(mode: str, meetings: str, llm_model: str, speech: str, audio_backend: str, rec=None,
+                  remind_after: float = 0) -> str:
     """config.toml text. `rec` (a recommend.Recommendation) fills in the local
-    models that fit this machine; without it the built-in defaults apply."""
+    models that fit this machine; without it the built-in defaults apply.
+    `remind_after` above 0 adds an on-screen reminder after that many minutes."""
+    body = _render_models(mode, meetings, llm_model, speech, audio_backend, rec)
+    if remind_after > 0:
+        body += "\n" + "\n".join([
+            "[reminder]",
+            f"after_minutes = {remind_after:g}       # reminds you that a recording is still running",
+            'types = ["screen"]        # also: "sound", "openrgb", "led", "command"',
+            "",
+        ])
+    return body
+
+
+def _render_models(mode: str, meetings: str, llm_model: str, speech: str, audio_backend: str, rec=None) -> str:
     lines = [
         "# meeting-summarizer settings. Every key is optional; see config.example.toml",
         "# (printed by `meeting-summarizer config`) for everything that can be set.",
@@ -130,13 +144,25 @@ def run_init(args: argparse.Namespace) -> int:
             return 1
         llm_model = args.llm_model or _ask("Ollama model for titles, translation and notes", rec.llm_model)
 
+    remind_after = args.remind_after
+    if remind_after is None:
+        answer = _ask("Remind you after how many minutes of recording (0 = never)", "0")
+        try:
+            remind_after = float(answer)
+        except ValueError:
+            print(f"{answer!r} is not a number of minutes", file=sys.stderr)
+            return 1
+    if remind_after < 0:
+        print("--remind-after cannot be negative", file=sys.stderr)
+        return 1
+
     audio_backend = _default_audio_backend()
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         backup = path.with_suffix(".toml.bak")
         shutil.copy2(path, backup)
         print(f"kept the previous settings as {backup}")
-    path.write_text(render_config(mode, str(Path(meetings).expanduser()), llm_model, speech, audio_backend, rec), encoding="utf-8")
+    path.write_text(render_config(mode, str(Path(meetings).expanduser()), llm_model, speech, audio_backend, rec, remind_after), encoding="utf-8")
     print(f"wrote {path}")
 
     rules = config_dir() / "clients.md"
@@ -315,6 +341,33 @@ def run_doctor(cfg: Config) -> int:
         _check_ollama(r, base_url, models)
     for name, model in sorted(hosted):
         r.ok(f"{name} model {model}", "key present; not called")
+
+    print("Reminder")
+    if cfg.reminder_after_minutes <= 0:
+        r.note("reminder", "off; set [reminder] after_minutes to be told that a recording is still running")
+    else:
+        from . import reminder
+
+        types, problems = reminder.check(cfg)
+        for problem in problems:
+            r.fail("reminder", problem)
+        if not problems:
+            repeat = f", then every {cfg.reminder_repeat_minutes:g} min" if cfg.reminder_repeat_minutes > 0 else ", once"
+            r.ok("reminder", f"after {cfg.reminder_after_minutes:g} recorded min{repeat}; types: {', '.join(sorted(types))}")
+        if "sound" in types:
+            r.note("reminder", "the sound is also captured in the recording, as computer sound")
+
+    print("Meeting details")
+    if cfg.details_icon:
+        from . import tray
+
+        reason = tray.problem()
+        if reason:
+            r.fail("details icon", reason)
+        else:
+            r.ok("details icon", "shown next to the clock while recording")
+    else:
+        r.note("details icon", "off; set [details] icon = true to pick clients, people and a note while recording")
 
     print("Screenshots")
     if shutil.which("tesseract"):

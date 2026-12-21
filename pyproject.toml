@@ -15,6 +15,9 @@ dependencies = [
     "platformdirs>=4.2",
     "pytesseract>=0.3.10",
     "Pillow>=10.0",
+    # Menu bar / system tray icon for the meeting details window. Linux uses the
+    # desktop's AppIndicator through the system Python instead (tray_gtk.py).
+    "pystray>=0.19; sys_platform != 'linux'",
 ]
 
 [project.optional-dependencies]

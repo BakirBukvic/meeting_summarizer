@@ -930,6 +930,7 @@ def _overview_map_reduce(
     cap: int,
     model: str,
     cfg: Config,
+    context: str = "",
 ) -> str:
     """Map: split bullets into segments that each fit `target_input_tokens`,
     run the overview prompt on each. Reduce: feed all partials to one final
@@ -939,7 +940,7 @@ def _overview_map_reduce(
 
     partials: list[str] = []
     for i, segment in enumerate(segments, 1):
-        seg_text = "\n".join(format_bullet(b) for b in segment)
+        seg_text = context + "\n".join(format_bullet(b) for b in segment)
         seg_tokens = _estimate_tokens(seg_text)
         seg_ctx = min(
             _round_up_ctx(int((seg_tokens + _OVERVIEW_PROMPT_OVERHEAD
@@ -1698,7 +1699,16 @@ def owner_task_overview(
     return text
 
 
-def meeting_overview(bullets: list[Bullet], cfg: Config) -> str:
+def _details_context(meeting_dir: Path) -> str:
+    """What the user said about this meeting (clients, people, note), as a block
+    that goes in front of the transcript in the overview prompt."""
+    from .details import context_block, from_meta
+
+    block = context_block(from_meta(meeting_dir))
+    return block + "\n\n" if block else ""
+
+
+def meeting_overview(bullets: list[Bullet], cfg: Config, context: str = "") -> str:
     """Overview pass over the redacted transcript. Returns markdown overview
     (recap + decisions + tasks + topics + entities), or empty string if
     disabled / empty / failed.
@@ -1714,7 +1724,7 @@ def meeting_overview(bullets: list[Bullet], cfg: Config) -> str:
     if not bullets:
         return ""
 
-    transcript = "\n".join(format_bullet(b) for b in bullets)
+    transcript = context + "\n".join(format_bullet(b) for b in bullets)
     input_tokens = _estimate_tokens(transcript)
     needed = int(
         (input_tokens + _OVERVIEW_PROMPT_OVERHEAD + _OVERVIEW_OUTPUT_BUDGET)
@@ -1741,7 +1751,7 @@ def meeting_overview(bullets: list[Bullet], cfg: Config) -> str:
             "(target ~%d input tokens per call)",
             len(bullets), input_tokens, cap, model, target_input_tokens,
         )
-        text = _overview_map_reduce(bullets, target_input_tokens, cap, model, cfg)
+        text = _overview_map_reduce(bullets, target_input_tokens, cap, model, cfg, context)
 
     if not text:
         log.warning("overview returned empty; proceeding without overview")
@@ -3076,7 +3086,7 @@ def write_meeting_notes(meeting_dir: Path, cfg: Config) -> MeetingNotesReport:
     if any(orig != new for orig, new in speaker_map.items()):
         log.info("speaker map for notes: %s", speaker_map)
 
-    overview = meeting_overview(friendly_bullets, cfg)
+    overview = meeting_overview(friendly_bullets, cfg, _details_context(meeting_dir))
     overview_path = ""
     if overview:
         path = meeting_dir / "meeting_overview.md"
@@ -3156,7 +3166,7 @@ def enrich_redacted_transcript(meeting_dir: Path, cfg: Config) -> EnrichmentRepo
     if any(orig != new for orig, new in speaker_map.items()):
         log.info("speaker map for overview/tasks: %s", speaker_map)
 
-    overview = meeting_overview(friendly_bullets, cfg)
+    overview = meeting_overview(friendly_bullets, cfg, _details_context(meeting_dir))
     if overview:
         overview_path = meeting_dir / "meeting_overview.md"
         overview_path.write_text(

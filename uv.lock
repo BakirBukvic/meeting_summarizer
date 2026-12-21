@@ -807,6 +807,7 @@ dependencies = [
     { name = "pillow" },
     { name = "platformdirs" },
     { name = "pynput" },
+    { name = "pystray", marker = "sys_platform != 'linux'" },
     { name = "pytesseract" },
     { name = "soundfile" },
     { name = "watchdog" },
@@ -843,6 +844,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=10.0" },
     { name = "platformdirs", specifier = ">=4.2" },
     { name = "pynput", specifier = ">=1.7.7" },
+    { name = "pystray", marker = "sys_platform != 'linux'", specifier = ">=0.19" },
     { name = "pytesseract", specifier = ">=0.3.10" },
     { name = "scikit-learn", marker = "extra == 'local'", specifier = ">=1.5" },
     { name = "sentence-transformers", marker = "extra == 'local'", specifier = ">=3.0" },
@@ -1640,6 +1642,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/94/18/cc59f3d4355c9456fc945eae7fe8797003c4da99212dd531ad1b0de8a0c6/pyobjc_framework_quartz-12.1.tar.gz", hash = "sha256:27f782f3513ac88ec9b6c82d9767eef95a5cf4175ce88a1e5a65875fee799608", size = 3159099, upload-time = "2025-11-14T10:21:24.31Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e9/9b/780f057e5962f690f23fdff1083a4cfda5a96d5b4d3bb49505cac4f624f2/pyobjc_framework_quartz-12.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:7730cdce46c7e985535b5a42c31381af4aa6556e5642dc55b5e6597595e57a16", size = 218798, upload-time = "2025-11-14T10:00:01.236Z" },
+]
+
+[[package]]
+name = "pystray"
+version = "0.19.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pillow" },
+    { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
+    { name = "python-xlib", marker = "sys_platform == 'linux'" },
+    { name = "six" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5c/64/927a4b9024196a4799eba0180e0ca31568426f258a4a5c90f87a97f51d28/pystray-0.19.5-py2.py3-none-any.whl", hash = "sha256:a0c2229d02cf87207297c22d86ffc57c86c227517b038c0d3c59df79295ac617", size = 49068, upload-time = "2023-09-17T13:44:26.872Z" },
 ]
 
 [[package]]

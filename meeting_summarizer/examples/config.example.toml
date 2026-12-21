@@ -34,6 +34,32 @@ pause = "<ctrl>+<alt>+p"
 modes = ["screen"]
 # command = "my-light --state {state}"   # {state} becomes recording / paused / off
 
+[details]
+# An icon next to the clock while a recording runs. Clicking it opens a window
+# where you tick the meeting's clients and people and write a note, so the
+# client is not guessed. Without the icon: `meeting-summarizer details`.
+icon = false
+
+[reminder]
+# Tells you that a recording is still running. Minutes count recorded time;
+# paused time is left out. Try it with `meeting-summarizer remind`.
+after_minutes = 0                   # 0 = no reminder; 60 = first reminder after an hour
+repeat_minutes = 0                  # 0 = once; 15 = again every 15 minutes
+# Any combination of:
+#   "screen"  desktop notification
+#   "sound"   a short sound (it is also captured in the recording, as computer sound)
+#   "openrgb" motherboard / case lighting flashes a colour, then returns
+#   "led"     the keyboard LED blinks (Linux)
+#   "command" your own command, see below
+types = ["screen"]
+# What the on-screen reminder says. {minutes} becomes the recorded minutes.
+title = "Still recording"
+message = "{minutes} min recorded."
+# sound = "~/sounds/chime.wav"      # default: a stock sound of your system (.wav only on Windows)
+# color = "00FF00"                  # flash colour for "openrgb"
+# flash_seconds = 4
+# command = "my-buzzer {minutes}"   # {minutes} becomes the recorded minutes
+
 [transcription]
 backend = "whisper"                 # "whisper" (this machine), "openai" or "elevenlabs" (hosted)
 # Hosted services read their key from OPENAI_API_KEY / ELEVENLABS_API_KEY.

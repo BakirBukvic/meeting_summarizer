@@ -1,4 +1,4 @@
-"""Talk to the running daemon: toggle, pause, stop, ping.
+"""Talk to the running daemon: toggle, pause, stop, remind, ping.
 
 The daemon listens on a localhost port and writes the port and a random token to
 `control.json` in its state folder (readable by the user only). This replaces
@@ -17,7 +17,7 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
-COMMANDS = ("ping", "toggle", "pause", "stop")
+COMMANDS = ("ping", "toggle", "pause", "stop", "remind")
 
 
 def control_file(state_dir: Path) -> Path:

@@ -8,6 +8,7 @@ with their finance and IT teams.
 - Strong terms: acme, erp rollout, Jane Doe
 - Medium terms: purchase order, general ledger
 - Aliases: acme-industries, acme-inc
+- People: Jane Doe, John Roe
 
 ## globex
 Globex, a reseller of Acme's product. Support escalations and license renewals.
@@ -15,6 +16,7 @@ Globex, a reseller of Acme's product. Support escalations and license renewals.
 - Domains: globex.io
 - Strong terms: globex
 - Medium terms: license renewal, escalation
+- People: Maria Poe
 
 # Guidance
 

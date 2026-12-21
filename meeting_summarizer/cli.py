@@ -65,6 +65,36 @@ def _cmd_toggle(_args: argparse.Namespace) -> int:
     return _send("toggle", "SIGUSR1", "toggle sent")
 
 
+def _cmd_remind(_args: argparse.Namespace) -> int:
+    from . import reminder
+
+    types, problems = reminder.check(CONFIG)
+    if problems:
+        print("reminder cannot be sent: " + "; ".join(problems), file=sys.stderr)
+        return 1
+    reply = control.send(CONFIG.state_dir, "remind")
+    if reply and reply.get("ok"):
+        print(f"reminder sent through: {', '.join(sorted(types))} (pid={reply.get('pid')})")
+        return 0
+    if reply:
+        print(f"daemon refused remind: {reply.get('error')} (restart the daemon after an update)", file=sys.stderr)
+        return 1
+    print("daemon not running; start with `meeting-summarizer daemon`", file=sys.stderr)
+    return 1
+
+
+def _cmd_details(_args: argparse.Namespace) -> int:
+    from .details_window import run as run_details_window
+
+    return run_details_window()
+
+
+def _cmd_tray(args: argparse.Namespace) -> int:
+    from .tray import run as run_tray
+
+    return run_tray(args.parent_pid)
+
+
 def _cmd_indicator(_args: argparse.Namespace) -> int:
     from .indicator import run as run_indicator
     return run_indicator()
@@ -134,8 +164,25 @@ def _cmd_process(args: argparse.Namespace) -> int:
     else:
         started_at = dt.datetime.fromtimestamp(audio.stat().st_mtime)
     screenshots = [Path(s).expanduser().resolve() for s in (getattr(args, "screenshot", None) or [])]
+    from . import details as meeting_details
+
+    try:
+        said = meeting_details.MeetingDetails()
+        if args.details:
+            details_path = Path(args.details).expanduser()
+            if not details_path.exists():
+                raise meeting_details.DetailsError(f"--details file not found: {details_path}")
+            said = meeting_details.load(details_path)
+        if args.client or args.person or args.note:
+            said = meeting_details.build(
+                [*said.clients, *(args.client or [])], [*said.people, *(args.person or [])],
+                "\n".join(t for t in (said.note, args.note or "") if t), "process",
+            )
+    except meeting_details.DetailsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    target = finalize(audio, screenshots, CONFIG, started_at)
+    target = finalize(audio, screenshots, CONFIG, started_at, said)
     if target is None:
         return 2
     print(f"saved: {target}")
@@ -593,6 +640,12 @@ def _cmd_config(_args: argparse.Namespace) -> int:
     print(f"voices      : {CONFIG.voices_dir}")
     print(f"state, log  : {CONFIG.state_dir}")
     print(f"indicator   : {CONFIG.indicator_mode}")
+    if CONFIG.reminder_after_minutes > 0:
+        repeat = f", then every {CONFIG.reminder_repeat_minutes:g} min" if CONFIG.reminder_repeat_minutes > 0 else ", once"
+        print(f"reminder    : after {CONFIG.reminder_after_minutes:g} recorded min{repeat}; types: {CONFIG.reminder_types}")
+    else:
+        print("reminder    : off")
+    print(f"details icon: {'on' if CONFIG.details_icon else 'off'} (clients, people and note while recording; also `meeting-summarizer details`)")
     print(f"mode        : {CONFIG.mode}")
     if CONFIG.asr_backend == "whisper":
         print(f"speech      : whisper {CONFIG.whisper_model} on {CONFIG.whisper_device} (this machine); speakers: {CONFIG.diarize_backend}")
@@ -663,12 +716,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop-daemon", help="stop daemon").set_defaults(func=_cmd_stop_daemon)
     sub.add_parser("toggle", help="toggle recording (alternative to hotkey)").set_defaults(func=_cmd_toggle)
     sub.add_parser("pause", help="pause/resume the active recording (alternative to pause hotkey)").set_defaults(func=_cmd_pause)
+    sub.add_parser("remind", help="send the still-recording reminder once, to try your [reminder] settings").set_defaults(func=_cmd_remind)
+    sub.add_parser("details", help="while recording: open the window to set the meeting's clients, people and note").set_defaults(func=_cmd_details)
+    tr = sub.add_parser("tray", help="internal: the meeting details icon on macOS and Windows, started by the daemon")
+    tr.add_argument("parent_pid", type=int)
+    tr.set_defaults(func=_cmd_tray)
     sub.add_parser("indicator", help="run a tiny always-on-top red dot while a recording is active (run with & to background)").set_defaults(func=_cmd_indicator)
 
     pp = sub.add_parser("process", help="post-process an existing mp3/wav into a meeting folder")
     pp.add_argument("audio", help="path to audio file")
     pp.add_argument("--screenshot", action="append", default=[], help="path to a screenshot to attach (repeatable)")
     pp.add_argument("--started-at", default=None, help="ISO 8601 timestamp; defaults to audio file mtime")
+    pp.add_argument("--client", action="append", default=[], help="client the meeting belongs to; skips client detection (repeatable, the first is the folder)")
+    pp.add_argument("--person", action="append", default=[], help="a person in the meeting (repeatable)")
+    pp.add_argument("--note", default="", help="a note about the meeting for the LLM that writes the title and notes")
+    pp.add_argument("--details", default=None, help="a details file written by the meeting details window")
     pp.set_defaults(func=_cmd_process)
 
     voices = sub.add_parser("voices", help="manage voice library").add_subparsers(dest="vcmd", required=True)
@@ -760,6 +822,7 @@ def main(argv: list[str] | None = None) -> int:
     ini.add_argument("--meetings", help="folder where finished meetings are filed")
     ini.add_argument("--llm-model", help="LLM model name at the chosen provider")
     ini.add_argument("--speech", choices=("openai", "elevenlabs"), help="cloud mode: speech-to-text service")
+    ini.add_argument("--remind-after", type=float, metavar="MINUTES", help="remind you on screen after this many recorded minutes (0 = never)")
     ini.add_argument("--force", action="store_true", help="replace an existing config.toml (the old one is kept as config.toml.bak)")
     ini.set_defaults(func=_cmd_init)
     sub.add_parser("recommend", help="show which models fit this machine's GPU memory, RAM and disk").set_defaults(func=_cmd_recommend)

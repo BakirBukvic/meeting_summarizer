@@ -173,8 +173,11 @@ def _excerpt(transcript_text: str, max_chars: int = 4000) -> str:
     return f"{head}\n...\n{tail}"
 
 
-def name_meeting(transcript_text: str, cfg: Config) -> MeetingTitle:
+def name_meeting(transcript_text: str, cfg: Config, context: str = "") -> MeetingTitle:
+    """`context` is what the user said about the meeting (details.context_block)."""
     excerpt = _excerpt(transcript_text)
+    if context:
+        excerpt = f"{context}\n\n{excerpt}"
     payload = {
         "model": cfg.naming_model,
         "prompt": _PROMPT % excerpt,

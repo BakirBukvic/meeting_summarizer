@@ -15,6 +15,7 @@ in the code. Format:
     - Aliases: acme-industries, acme-inc
     - Speakers: Jane
     - Decisive names: Zbigniew
+    - People: Jane Doe, John Roe
 
     # Guidance
 
@@ -31,6 +32,9 @@ code, before the LLM is asked:
 - Strong terms (8 points) / Medium terms (3 points): the client with at least 8
   points and a lead of 3 over the runner-up wins.
 - Aliases: other spellings the LLM may return, mapped to the slug.
+- People: who you meet at this client. They are offered in the meeting details
+  window (details_window.py) to tick while recording; they are not matched in
+  the transcript.
 
 `# Guidance` is free text added to the LLM's rules, for telling similar clients apart.
 """
@@ -54,6 +58,7 @@ _LIST_KEYS = {
     "aliases": "aliases",
     "speakers": "speakers",
     "decisive names": "decisive_names",
+    "people": "people",
 }
 _LABELS = {attr: label for label, attr in _LIST_KEYS.items()}
 _KEY_LINE = re.compile(r"^-\s*([A-Za-z ]+?)\s*:\s*(.*)$")
@@ -73,6 +78,7 @@ class ClientProfile:
     aliases: tuple[str, ...] = ()
     speakers: tuple[str, ...] = ()
     decisive_names: tuple[str, ...] = ()
+    people: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

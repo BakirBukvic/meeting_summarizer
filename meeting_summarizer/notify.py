@@ -1,6 +1,7 @@
 """Desktop notifications on Linux, macOS and Windows, using what each system ships."""
 from __future__ import annotations
 
+import html
 import logging
 import shutil
 import subprocess
@@ -28,7 +29,9 @@ def _command(title: str, body: str, critical: bool, linux_args: list[str] | None
     if not shutil.which("notify-send"):
         return None
     args = linux_args if linux_args is not None else ["--urgency=critical" if critical else "--urgency=low"]
-    return ["notify-send", *args, title, *([body] if body else [])]
+    # "--" keeps text that starts with a dash from being read as an option; the
+    # body is Pango markup on Linux, so & < > are escaped to show as typed.
+    return ["notify-send", *args, "--", title, *([html.escape(body, quote=False)] if body else [])]
 
 
 def _osa(s: str) -> str:

@@ -16,6 +16,8 @@ from pathlib import Path
 from .audio import RecordingHandles, codec_extension, concat_segments, start_recording
 from . import control
 from .config import CONFIG, Config
+from . import details as meeting_details
+from . import reminder, tray
 from .notify import notify
 from .pipeline import SessionState, finalize
 from .screenshots import ScreenshotWatcher
@@ -191,6 +193,16 @@ def _set_openrgb(cfg: Config, state: str) -> None:
         pass
 
 
+def _openrgb_static(cfg: Config, color: str) -> None:
+    """Set the configured zone to a solid colour. Raises OSError when OpenRGB
+    cannot be started."""
+    subprocess.Popen(
+        [cfg.openrgb_path, "--device", str(cfg.openrgb_device), "--zone", str(cfg.openrgb_zone),
+         "--mode", "Static", "--color", color],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
 def _set_keyboard_led(led_name: str, on: bool) -> None:
     """Toggle a keyboard LED via direct EV_LED writes to /dev/input/eventN.
 
@@ -300,7 +312,18 @@ class _Session:
         # Monotonic timestamp when the current segment's ffmpeg started. Used by
         # the watchdog to rotate (close + open new) every N seconds for crash safety.
         self.segment_started_at: float | None = None
+        # Recorded time, without pauses: seconds from finished stretches plus the
+        # monotonic start of the running stretch (None while paused or stopped).
+        self.recorded_before: float = 0.0
+        self.recording_since: float | None = None
+        self.reminders_fired: int = 0
         self._lock = threading.Lock()
+
+    def recorded_seconds(self) -> float:
+        import time as _time
+        with self._lock:
+            running = _time.monotonic() - self.recording_since if self.recording_since is not None else 0.0
+            return self.recorded_before + running
 
     @property
     def active(self) -> bool:
@@ -351,6 +374,9 @@ class _Session:
                 seg, self.cfg.sample_rate, self.cfg.audio_bitrate, codec=self.cfg.audio_codec, cfg=self.cfg,
             )
             self.segment_started_at = _time.monotonic()
+            self.recorded_before = 0.0
+            self.recording_since = self.segment_started_at
+            self.reminders_fired = 0
             self.watcher = ScreenshotWatcher(self.cfg.screenshot_dirs)
             self.watcher.start()
             state = SessionState(
@@ -375,6 +401,7 @@ class _Session:
                 self.is_paused = False
                 self.paused_at = None
                 self.segment_started_at = _time.monotonic()
+                self.recording_since = self.segment_started_at
                 log.info("resumed: segment %d → %s", len(self.segments), seg)
                 return "resumed"
             assert self.handles is not None
@@ -382,6 +409,9 @@ class _Session:
             self.handles = None
             self.is_paused = True
             self.paused_at = _time.monotonic()
+            if self.recording_since is not None:
+                self.recorded_before += self.paused_at - self.recording_since
+            self.recording_since = None
             self.segment_started_at = None
         # release lock before blocking on ffmpeg shutdown
         rc = handles.stop()
@@ -447,6 +477,8 @@ class _Session:
             self.is_paused = False
             self.paused_at = None
             self.segment_started_at = None
+            self.recorded_before = 0.0
+            self.recording_since = None
 
         # Close current segment if we were recording (not paused).
         if handles is not None:
@@ -476,7 +508,7 @@ class _Session:
                 "recording too short (%.1fs < %.1fs min); skipping finalize, deleting %d segment(s)",
                 elapsed, self.cfg.min_recording_seconds, len(segments),
             )
-            for p in segments:
+            for p in [*segments, meeting_details.sidecar(final_path)]:
                 try:
                     Path(p).unlink(missing_ok=True)
                 except OSError:
@@ -508,12 +540,21 @@ class _Session:
             target = self._finalize_subprocess(audio_out, screenshots, started_at)
         else:
             try:
-                target = finalize(audio_out, screenshots, self.cfg, started_at)
+                target = finalize(
+                    audio_out, screenshots, self.cfg, started_at,
+                    meeting_details.load(meeting_details.sidecar(audio_out)),
+                )
             except Exception:
                 log.exception("finalize failed; raw audio kept at %s", audio_out)
                 target = None
         if target is None:
             _alert_finalize_failed(audio_out)
+        else:
+            # The details now live in the meeting folder (details.md, meta.json).
+            try:
+                meeting_details.sidecar(audio_out).unlink(missing_ok=True)
+            except OSError:
+                log.warning("could not remove %s", meeting_details.sidecar(audio_out), exc_info=True)
 
         try:
             self.cfg.session_file.unlink(missing_ok=True)
@@ -534,6 +575,9 @@ class _Session:
         ]
         for s in screenshots:
             cmd.extend(["--screenshot", str(s)])
+        details_file = meeting_details.sidecar(audio_out)
+        if details_file.exists():
+            cmd.extend(["--details", str(details_file)])
         log.info("finalize subprocess: %s", " ".join(cmd))
         try:
             proc = subprocess.run(
@@ -597,8 +641,10 @@ def _recover_orphans(cfg: Config) -> None:
             if segments:
                 try:
                     out = concat_segments(segments, audio_path)
+                    said = meeting_details.sidecar(Path(out))
                     log.info("orphan concat → %s; finalize on demand via "
-                             "`meeting-summarizer process %s`", out, out)
+                             "`meeting-summarizer process %s%s`", out, out,
+                             f" --details {said}" if said.exists() else "")
                 except Exception:
                     log.exception("orphan concat failed; segments left in work_dir")
             else:
@@ -629,6 +675,9 @@ def run_daemon(cfg: Config = CONFIG) -> int:
     _setup_logging(cfg)
     try:
         channels = indicator_channels(cfg)
+        reminders = reminder.reminder_types(cfg)
+        if cfg.details_icon and (reason := tray.problem()):
+            raise ValueError(f"[details] icon = true cannot work here: {reason}")
     except ValueError as exc:
         log.error("%s", exc)
         print(str(exc), file=sys.stderr)
@@ -676,6 +725,42 @@ def run_daemon(cfg: Config = CONFIG) -> int:
             _run_indicator_command(cfg, state)
         # The on-screen dot is a child process that polls cfg.session_file —
         # nothing to flip here.
+
+    def _session_state() -> str:
+        if not session.active:
+            return "off"
+        return "paused" if session.is_paused else "recording"
+
+    def _restore_light() -> None:
+        # After a reminder flash: back to the indicator's colour for the current
+        # state, or to the idle lighting when OpenRGB is not a recording indicator.
+        _set_openrgb(cfg, _session_state() if "openrgb" in channels else "off")
+
+    def _restore_led() -> None:
+        _set_keyboard_led(cfg.indicator_led, "led" in channels and session.active)
+
+    reminder_hw = reminder.Hardware(
+        light_color=lambda color: _openrgb_static(cfg, color),
+        light_restore=_restore_light,
+        led_set=lambda on: _set_keyboard_led(cfg.indicator_led, on),
+        led_restore=_restore_led,
+    )
+
+    def _remind_now() -> None:
+        """`meeting-summarizer remind`: send the reminder once, to try the settings."""
+        try:
+            types, problems = reminder.check(cfg)
+            if problems:
+                raise ValueError("; ".join(problems))
+            failed = reminder.fire(cfg, types, int(session.recorded_seconds() // 60), reminder_hw)
+        except Exception as exc:
+            log.exception("reminder test failed")
+            failed, problems = ["reminder"], [str(exc)]
+        if failed:
+            notify(
+                "meeting_summarizer: reminder failed", "; ".join(problems) or f"failed: {', '.join(failed)}. See daemon.log.",
+                critical=True, linux_args=["--urgency=critical", "--expire-time=8000", "--icon", "dialog-error"],
+            )
 
     def _toggle() -> None:
         if _debounced("toggle"):
@@ -772,6 +857,14 @@ def run_daemon(cfg: Config = CONFIG) -> int:
                     if seg_age > cfg.segment_rotation_seconds:
                         log.info("rotating segment after %.0fs", seg_age)
                         threading.Thread(target=session.rotate_segment, daemon=True).start()
+
+                # 4. Reminder that the recording is still running.
+                if reminders and session.active and not session.is_paused:
+                    recorded = session.recorded_seconds()
+                    if reminder.due(recorded, session.reminders_fired,
+                                    cfg.reminder_after_minutes, cfg.reminder_repeat_minutes):
+                        session.reminders_fired += 1
+                        reminder.fire(cfg, reminders, int(recorded // 60), reminder_hw)
             except Exception:
                 log.exception("watchdog iteration failed")
             stop_event.wait(max(1.0, cfg.ffmpeg_watchdog_seconds))
@@ -792,6 +885,7 @@ def run_daemon(cfg: Config = CONFIG) -> int:
         "toggle": _toggle,
         "pause": _toggle_pause,
         "stop": lambda: _on_signal("control-stop", None),
+        "remind": _remind_now,
     })
     control_server.start()
 
@@ -802,7 +896,23 @@ def run_daemon(cfg: Config = CONFIG) -> int:
         return 2
 
     screen_indicator = _start_screen_indicator() if "screen" in channels else None
+    details_icon: subprocess.Popen | None = None
+    if cfg.details_icon:
+        try:
+            details_icon = tray.start(cfg)
+            log.info("meeting details icon started (pid %s)", details_icon.pid)
+        except RuntimeError as exc:
+            log.error("meeting details icon: %s", exc)
+            print(f"meeting details icon: {exc}", file=sys.stderr)
+            control_server.close()
+            cfg.pid_file.unlink(missing_ok=True)
+            return 2
     log.info("daemon up; hotkey=%s pause_hotkey=%s", cfg.hotkey, cfg.pause_hotkey)
+    if reminders:
+        log.info(
+            "reminder after %g recorded min, repeat every %g min, types=%s",
+            cfg.reminder_after_minutes, cfg.reminder_repeat_minutes, ",".join(sorted(reminders)),
+        )
     bindings = {cfg.hotkey: _toggle}
     if cfg.pause_hotkey and cfg.pause_hotkey != cfg.hotkey:
         bindings[cfg.pause_hotkey] = _toggle_pause
@@ -813,6 +923,8 @@ def run_daemon(cfg: Config = CONFIG) -> int:
         control_server.close()
         if screen_indicator is not None and screen_indicator.poll() is None:
             screen_indicator.terminate()
+        if details_icon is not None and details_icon.poll() is None:
+            details_icon.terminate()
         try:
             cfg.pid_file.unlink(missing_ok=True)
         except OSError:

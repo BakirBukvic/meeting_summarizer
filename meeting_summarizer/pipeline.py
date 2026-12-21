@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import llm
 from .attendees import attendees_hint_from_texts
+from .details import MeetingDetails, attendees_markdown, context_block, markdown as details_markdown
 from .config import Config
 from .diarize import refine_with_words, relabel_clusters
 from .enrich import enrich_redacted_transcript, write_meeting_notes
@@ -176,8 +177,13 @@ def _company_directory(company_slug: str) -> str:
     return safe.strip("-_") or "_unfound"
 
 
-def finalize(audio_path: Path, screenshots: list[Path], cfg: Config, started_at: dt.datetime) -> Path:
+def finalize(
+    audio_path: Path, screenshots: list[Path], cfg: Config, started_at: dt.datetime,
+    details: MeetingDetails | None = None,
+) -> Path:
     """Run the pipeline for one recording, one recording at a time across processes.
+
+    `details` is what the user said about the meeting (clients, people, note).
 
     Two daemons (or daemon + manual `process FILE`) running finalize at the same
     time would each load the speech and LLM models and run out of memory. The
@@ -185,11 +191,16 @@ def finalize(audio_path: Path, screenshots: list[Path], cfg: Config, started_at:
     holder dies.
     """
     with pipeline_lock(cfg.state_dir / "pipeline.lock", timeout_s=3600):
-        return _finalize_locked(audio_path, screenshots, cfg, started_at)
+        return _finalize_locked(audio_path, screenshots, cfg, started_at, details or MeetingDetails())
 
 
-def _finalize_locked(audio_path: Path, screenshots: list[Path], cfg: Config, started_at: dt.datetime) -> Path:
+def _finalize_locked(
+    audio_path: Path, screenshots: list[Path], cfg: Config, started_at: dt.datetime, details: MeetingDetails,
+) -> Path:
     log.info("finalizing meeting from %s", audio_path)
+    if not details.empty:
+        log.info("details from the user: clients=%s people=%d note=%s",
+                 list(details.clients), len(details.people), "yes" if details.note else "no")
 
     # Free VRAM before whisper allocates: ollama keeps qwen3:8b warm (~16 GB) which
     # combined with whisper-large-v3 (~5 GB) and any other GPU process can OOM a 24 GB card.
@@ -323,13 +334,18 @@ def _finalize_locked(audio_path: Path, screenshots: list[Path], cfg: Config, sta
 
     # Build target folder now (title doesn't depend on labels).
     full_text = _join_segments_text(result)
-    title_obj = name_meeting(full_text, cfg)
-    company_slug = detect_company(
-        full_text,
-        cfg,
-        attendees_hint=attendees_hint,
-        speaker_names=identified_speakers,
-    )
+    title_obj = name_meeting(full_text, cfg, context_block(details))
+    if details.clients:
+        # The user named the client: file there, and do not ask the LLM to guess.
+        company_slug = details.clients[0]
+        log.info("client %s set by the user; detection skipped", company_slug)
+    else:
+        company_slug = detect_company(
+            full_text,
+            cfg,
+            attendees_hint=attendees_hint,
+            speaker_names=identified_speakers,
+        )
     date_str = started_at.strftime("%Y-%m-%d")
     if result.is_translation:
         # Audio was non-English, transcript is English; tag both: `_<src>-en_`.
@@ -436,7 +452,11 @@ def _finalize_locked(audio_path: Path, screenshots: list[Path], cfg: Config, sta
     if injected:
         log.info("injected %d screenshot OCR block(s) into transcript", injected)
     (target / "transcript.md").write_text(transcript_md, encoding="utf-8")
-    (target / "attendees.md").write_text(_attendees_template(), encoding="utf-8")
+    (target / "attendees.md").write_text(
+        attendees_markdown(details) if details.people else _attendees_template(), encoding="utf-8",
+    )
+    if not details.empty:
+        (target / "details.md").write_text(details_markdown(details), encoding="utf-8")
 
     # Secondary source-language transcript (only when we translated non-English audio).
     secondary_filename: str | None = None
@@ -502,6 +522,8 @@ def _finalize_locked(audio_path: Path, screenshots: list[Path], cfg: Config, sta
         "screenshot_ocr": [e.to_meta() for e in screenshot_entries],
         "attendees_hint": attendees_hint,
         "company_slug": company_slug,
+        "client_source": "user" if details.clients else "detected",
+        "details": None if details.empty else details.to_dict(),
         "company_directory": company_dir,
         "speakers": [
             {

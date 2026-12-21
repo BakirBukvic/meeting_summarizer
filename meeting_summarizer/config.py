@@ -152,6 +152,20 @@ _TOML_KEYS: dict[str, dict[str, str]] = {
         "openrgb_color_paused": "MS_OPENRGB_COLOR_PAUSED",
         "openrgb_idle_mode": "MS_OPENRGB_IDLE_MODE",
     },
+    "details": {
+        "icon": "MS_DETAILS_ICON",
+    },
+    "reminder": {
+        "after_minutes": "MS_REMINDER_AFTER_MINUTES",
+        "repeat_minutes": "MS_REMINDER_REPEAT_MINUTES",
+        "types": "MS_REMINDER_TYPES",
+        "title": "MS_REMINDER_TITLE",
+        "message": "MS_REMINDER_MESSAGE",
+        "sound": "MS_REMINDER_SOUND",
+        "color": "MS_REMINDER_COLOR",
+        "flash_seconds": "MS_REMINDER_FLASH_SECONDS",
+        "command": "MS_REMINDER_COMMAND",
+    },
 }
 
 _PROVIDER_KEYS = {"type", "base_url", "api_key", "api_key_env", "max_tokens_field", "reasoning_tokens"}
@@ -568,6 +582,28 @@ class Config:
     # Empty / "off" → off. Otherwise we set Mode to that name (no color) so the user's
     # default cycling effect resumes.
     openrgb_idle_mode: str = field(default_factory=lambda: os.environ.get("MS_OPENRGB_IDLE_MODE", "off"))
+
+    # Icon next to the clock while recording; it opens the meeting details window
+    # (clients, people, note). Off by default: it needs tray support on the desktop.
+    details_icon: bool = field(default_factory=lambda: os.environ.get("MS_DETAILS_ICON", "0") == "1")
+
+    # Reminder that a recording is still running. after_minutes = 0 means no
+    # reminder. Minutes count recorded time only; paused time is left out.
+    # repeat_minutes = 0 means the reminder comes once. Types (comma-separated):
+    # screen, sound, openrgb, led, command. See reminder.py.
+    reminder_after_minutes: float = field(default_factory=lambda: float(os.environ.get("MS_REMINDER_AFTER_MINUTES", "0")))
+    reminder_repeat_minutes: float = field(default_factory=lambda: float(os.environ.get("MS_REMINDER_REPEAT_MINUTES", "0")))
+    reminder_types: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_TYPES", "screen").lower())
+    # What the on-screen reminder says. {minutes} becomes the recorded minutes.
+    reminder_title: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_TITLE", "Still recording"))
+    reminder_message: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_MESSAGE", "{minutes} min recorded."))
+    # Sound file for type "sound"; empty = a stock sound of the operating system.
+    reminder_sound: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_SOUND", ""))
+    # Colour and duration of the lighting flash for type "openrgb".
+    reminder_color: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_COLOR", "00FF00"))
+    reminder_flash_seconds: float = field(default_factory=lambda: float(os.environ.get("MS_REMINDER_FLASH_SECONDS", "4")))
+    # Command for type "command"; {minutes} becomes the recorded minutes.
+    reminder_command: str = field(default_factory=lambda: os.environ.get("MS_REMINDER_COMMAND", ""))
 
     # Hotkey debounce + min-recording-duration filter. Prevents tiny garbage meetings
     # from spam-pressing Ctrl+Alt+R. Two presses within `hotkey_debounce_ms` are
